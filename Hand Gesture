@@ -1,0 +1,119 @@
+import os
+import numpy as np
+import matplotlib.pyplot as plt
+from tensorflow.keras.models import Sequential
+from tensorflow.keras.layers import Conv2D, MaxPooling2D, Flatten, Dense, Dropout
+from tensorflow.keras.preprocessing.image import ImageDataGenerator
+from tensorflow.keras.callbacks import EarlyStopping
+from tensorflow.keras.models import load_model
+import warnings
+warnings.filterwarnings('ignore')
+
+
+# Set path to folder containing class folders like 01_palm, 02_l, etc.
+base_dir = r'C:\Users\balas\OneDrive\Desktop\internship 1\skillcraft 4\leapGestRecog\00'  # <- Update if needed
+
+# Sanity check
+if not os.path.isdir(base_dir):
+    raise FileNotFoundError(f"Directory does not exist: {base_dir}")
+
+# Basic image settings
+img_height, img_width = 64, 64
+batch_size = 32
+
+
+# Create ImageDataGenerator with train-validation split
+datagen = ImageDataGenerator(
+    rescale=1./255,
+    validation_split=0.2
+)
+
+train_gen = datagen.flow_from_directory(
+    base_dir,
+    target_size=(img_height, img_width),
+    batch_size=batch_size,
+    class_mode='categorical',
+    subset='training'
+)
+
+val_gen = datagen.flow_from_directory(
+    base_dir,
+    target_size=(img_height, img_width),
+    batch_size=batch_size,
+    class_mode='categorical',
+    subset='validation'
+)
+
+
+model = Sequential([
+    Conv2D(32, (3,3), activation='relu', input_shape=(img_height, img_width, 3)),
+    MaxPooling2D(2,2),
+
+    Conv2D(64, (3,3), activation='relu'),
+    MaxPooling2D(2,2),
+
+    Flatten(),
+    Dropout(0.3),
+    Dense(128, activation='relu'),
+    Dense(train_gen.num_classes, activation='softmax')
+])
+
+model.compile(optimizer='adam', loss='categorical_crossentropy', metrics=['accuracy'])
+model.summary()
+
+
+early_stop = EarlyStopping(monitor='val_loss', patience=5, restore_best_weights=True)
+
+history = model.fit(
+    train_gen,
+    validation_data=val_gen,
+    epochs=20,
+    callbacks=[early_stop]
+)
+
+
+loss, accuracy = model.evaluate(val_gen)
+print(f"Validation Accuracy: {accuracy:.2f}")
+
+model.save('gesture_classifier_model.h5')
+print("Model saved as gesture_classifier_model.h5")
+
+
+from tensorflow.keras.preprocessing import image
+import random
+
+# Pick a random image file from the dataset
+random_class = random.choice(os.listdir(base_dir))
+img_file = random.choice(os.listdir(os.path.join(base_dir, random_class)))
+img_path = os.path.join(base_dir, random_class, img_file)
+
+# Load and preprocess
+img = image.load_img(img_path, target_size=(img_height, img_width))
+img_array = image.img_to_array(img) / 255.0
+img_array = np.expand_dims(img_array, axis=0)
+
+# Predict
+pred = model.predict(img_array)
+pred_class = np.argmax(pred)
+class_labels = list(train_gen.class_indices.keys())
+
+print(f"Predicted class: {class_labels[pred_class]}")
+
+
+# List layer names
+print("\nModel Layers:")
+for layer in model.layers:
+    print(layer.name)
+
+
+# Full config as a dictionary
+config = model.get_config()
+print("\nModel Configuration:")
+print(config)
+
+
+print("\nModel Weights Summary:")
+for layer in model.layers:
+    weights = layer.get_weights()
+    if weights:
+        print(f"{layer.name} - Weights shape: {[w.shape for w in weights]}")
